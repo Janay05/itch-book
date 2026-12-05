@@ -1,0 +1,19 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        config: [release, sanitize]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: |
+          if [ "${{ matrix.config }}" = sanitize ]; then
+            cmake -S . -B build -DITCH_NATIVE=OFF -DITCH_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug
+          else
+            cmake -S . -B build -DITCH_NATIVE=OFF
+          fi
+      - run: cmake --build build -j
+      - run: ctest --test-dir build --output-on-failure
