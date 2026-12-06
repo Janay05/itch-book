@@ -1,0 +1,155 @@
+# itch-book
+
+Rebuilds the full limit order book of every NASDAQ stock from a real day of
+TotalView-ITCH 5.0 data. It does this single-threaded or as a pipeline: one
+parser thread feeds K book threads through my
+[MPMC ring buffer](https://github.com/Janay05/Lock-Free-MPMC-Ring-Buffer).
+
+Every number below comes from the raw logs in
+[`results/20190130-prefix/`](results/20190130-prefix/). They were produced by
+`scripts/run_all.sh` at commit `8b1b08d` and summarized by
+`scripts/summarize.py`, which exits with an error if any check fails or any
+two runs disagree.
+
+## What it does
+
+- **Decoder** (`include/itch/itch.hpp`): zero-copy and big-endian. It reads the
+  2-byte length framing and the 11-byte header (type, stock locate, tracking
+  number, 48-bit nanosecond timestamp). It decodes the seven book messages:
+  add (A, F), executed (E, C), cancel (X), delete (D) and replace (U).
+- **Order table**: open addressing with a Fibonacci hash, linear probing and
+  backward-shift deletion, so there are no tombstones. It is one 2 MB-aligned
+  mapping, optionally `MADV_HUGEPAGE`, and every page is touched before timing.
+- **Price ladder per side**: a sorted vector of levels with the best price at
+  the back. Most updates land near the top, so a lookup first scans the last
+  8 levels and only then falls back to binary search.
+- **Pipeline** (`--threads K`): the parser routes each message to book thread
+  `locate % K` in batches of 64, through one bounded queue per thread. All
+  messages for a stock go through one queue in feed order, so each stock's book
+  sees exactly the sequence it would see single-threaded.
+
+## How it is checked
+
+`itch_replay --verify` replays the file into the fast book and into a
+reference book. The reference book uses only `std::map` and `std::list`, and
+has its own field decoder written from the spec's offset tables. It shares no
+parsing code with the fast path.
+
+- After **every** book message, both books must give the same result and the
+  same best bid and offer for that stock.
+- At the end, all price levels of every stock must match: price, shares and
+  order count.
+- A deliberately wrong price offset in the fast decoder makes this fail with
+  1.5 M mismatches on the first 50 MB.
+- 7 tests (`tests/test_book.cpp`) cover the decoder, framing, the order table
+  against `std::unordered_map` with a small, wrapping table, the ladder against
+  `std::map`, and random message streams against the reference book. CI also
+  runs them under ASan and UBSan.
+
+Results on 30 Jan 2019, **03:04 to 10:26 Eastern** (pre-market and the first
+56 minutes of regular trading; see Data below):
+
+| Check | Result |
+|---|---|
+| Messages / book-changing messages | 73,926,234 / 72,388,620 |
+| Rejected (unknown order, duplicate, more shares than remain) | 0 |
+| Best bid/offer mismatches with the reference book, checked after every book message | 0 |
+| Stocks whose full depth differs at the end | 0 of 8,695 |
+| Live orders at the end | 1,615,062 in both books |
+| Regular-hours `E` executions at the best price on their side | 1,241,115 of 1,241,115 |
+| …of those, the oldest order at that price (time priority) | 1,237,137 (99.68%) |
+| Regular-hours adds leaving the book crossed / locked | 4 / 13 of 34,337,744 |
+| Final books from all 31 runs (verify, single-thread, every K) | 1 distinct digest |
+
+The priority rows describe the feed and are reported, not asserted. The
+3,978 executions that were not first in line, and the few crossed books, are
+plausibly hidden or reserve liquidity and events this book does not model.
+I have not traced them individually. The digest is an order-independent hash
+of every book. Matching digests are strong evidence that the books are
+identical, not a proof.
+
+## Performance
+
+Machine: i7-14700HX, WSL2 (kernel 6.18), g++ 13.3, `-O3 -march=native`. The
+input is preloaded into memory, so disk I/O is excluded. Throughput counts all
+messages, including non-book ones (2% here). This window is mostly
+pre-market, and a full day's message mix differs.
+
+**Single thread** (5 runs each, alternating):
+
+| Order table (192 MB, pre-faulted) | Median | Range |
+|---|---|---|
+| 4 KB pages | 13.7 M msg/s | 12.8–13.9 |
+| 2 MB pages (`--huge-pages`; kernel confirms 192 MB huge-backed) | 15.2 M msg/s | 15.1–15.3 |
+
+The order table is accessed at random, so with 4 KB pages each lookup needs a
+different TLB entry. 2 MB pages give about **11%** more throughput. An earlier
+version did not touch the table before timing. That inflated this gap, because
+it counted page faults as TLB cost.
+
+**Per-message latency**: the time to apply one message to the book, measured
+with `lfence; rdtsc` … `rdtscp; lfence` around each call on a pinned thread.
+Timer overhead is about 9 ns and is not subtracted. Each message is timed in
+isolation, so this is not end-to-end latency from the network.
+
+| ns (2 MB pages) | p50 | p99 | p99.9 |
+|---|---|---|---|
+| All book messages | 108 | 311 | 469 |
+| Add (A) | 110 | 268 | 382 |
+| Execute (E) | 65 | 295 | 426 |
+| Delete (D) | 76 | 305 | 446 |
+| Replace (U) | 174 | 415 | 642 |
+
+With 4 KB pages the overall p50 is 123 ns and p99.9 is 555 ns. The maximum,
+several ms in both cases, is WSL or host preemption.
+
+**Pipeline** (1 parser + K book threads, 5 runs each):
+
+| K | Median | Range |
+|---|---|---|
+| 1 | 11.6 M msg/s | 11.3–11.9 |
+| 2 | 22.4 | 21.7–22.8 |
+| 4 | 44.5 | 43.2–45.0 |
+| 6 | 60.0 | 54.4–65.7 |
+
+With one book thread, the queue hop costs about 24% against the
+single-threaded loop (11.6 vs 15.2). Throughput then scales close to linearly,
+to 5.2× at K = 6. Even at K = 6 the parser finds a queue full millions of
+times per run, so the book threads, not the parser, are still the bottleneck.
+The range widens at K = 6: there are 28 logical CPUs, and WSL does not say
+which are P-cores.
+
+## Limitations
+
+- **Only part of the day.** The data is the first 2.28 GB of the
+  decompressed file, ending at 10:26 Eastern; the feed runs until 20:00.
+  `scripts/fetch_data.sh` and `run_all.sh` run the same experiments on it.
+- **WSL2.** Threads are pinned to logical CPUs. WSL does not expose which
+  cores are performance and which are efficiency cores, so book threads may
+  land on E-cores.
+- **No hidden liquidity.** Only displayed orders exist in ITCH. Non-displayed
+  executions (`P` trades) and the opening and closing crosses (`Q`) do not
+  change this book.
+- **Prices are kept as ITCH's raw 4-decimal integers.** Reconstruction is
+  checked; there is no matching engine and no trading logic.
+
+## Build and run
+
+```bash
+cmake -S . -B build          # fetches the MPMC queue at a pinned commit
+cmake --build build -j
+ctest --test-dir build
+
+scripts/fetch_data.sh 01302019 data          # ~4.5 GB download
+head -c 2275107954 data/01302019.NASDAQ_ITCH50 > data/prefix.itch   # the window above
+scripts/run_all.sh data/prefix.itch results/mine build
+python3 scripts/summarize.py results/mine
+
+build/itch_replay FILE [--verify | --latency | --threads K] [--preload] [--huge-pages]
+```
+
+Data: NASDAQ's public ITCH 5.0 sample files at `emi.nasdaq.com/ITCH`.
+
+## License
+
+MIT
