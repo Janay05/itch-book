@@ -1,0 +1,14 @@
+input               /home/janay/itchdata/prefix.itch (2.28 GB, preloaded)
+order_table         2^23 slots per book thread
+covers              03:03:59.687 to 10:25:46.556 Eastern (73926234 messages)
+tsc_ghz             2.236
+timing_overhead_ns  p50 8.9 p99 9.8 (not subtracted below)
+apply_ns all (72388620)  p50 122.5 p90 203.0 p99 341.7 p99.9 555.4 max 6159008
+apply_ns A (32074198)  p50 124.3 p99 289.8 p99.9 483.0
+apply_ns F (979852)  p50 125.2 p99 299.6 p99.9 1220.9
+apply_ns E (1284843)  p50 83.2 p99 322.9 p99.9 484.8
+apply_ns C (28586)  p50 40.2 p99 265.6 p99.9 415.9
+apply_ns X (1827335)  p50 39.4 p99 252.2 p99.9 392.7
+apply_ns D (30394300)  p50 93.0 p99 333.6 p99.9 508.0
+apply_ns U (5799506)  p50 198.6 p99 457.1 p99.9 1061.7
+anon_huge_pages_kb  0

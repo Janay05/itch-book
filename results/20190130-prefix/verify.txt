@@ -1,0 +1,25 @@
+input               /home/janay/itchdata/prefix.itch (2.28 GB, mmap)
+order_table         2^23 slots per book thread
+covers              03:03:59.687 to 10:25:46.556 Eastern (73926234 messages)
+messages            73926234 (72388620 book-changing)
+bytes               2.28 GB
+seconds             39.760
+throughput          1.9 M messages/s, 0.06 GB/s
+result.ok            72388620
+result.unknown_order 0
+result.duplicate_order 0
+result.bad_level     0
+result.bad_shares    0
+bad_length          0
+by type: A=32074198 C=28586 D=30394300 E=1284843 F=979852 H=8724 I=1052416 J=4 L=193737 P=256551 Q=8714 R=8714 S=3 U=5799506 V=1 X=1827335 Y=8750
+unparsed_tail_bytes 11
+verify.result_mismatch   0
+verify.bbo_mismatch      0 (checked after every book message)
+verify.depth_mismatch    0 of 8695 books (full depth at end of file)
+verify.live_orders       fast=1615062 reference=1615062
+verify.locate_mismatch   0 (header locate vs the order's stock)
+session pre-market  E at best 43728 / 43728 (first in line 43728) | C at best 1 / 1 | after add: crossed 7, locked 0, of 4515812
+session regular     E at best 1241115 / 1241115 (first in line 1237137) | C at best 28583 / 28585 | after add: crossed 4, locked 13, of 34337744
+session after-hours E at best 0 / 0 (first in line 0) | C at best 0 / 0 | after add: crossed 0, locked 0, of 0
+book_digest         d1e53b3a4bae963f
+verify.status            PASS

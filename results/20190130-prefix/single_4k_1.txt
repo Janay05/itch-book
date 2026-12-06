@@ -1,0 +1,18 @@
+input               /home/janay/itchdata/prefix.itch (2.28 GB, preloaded)
+order_table         2^23 slots per book thread
+covers              03:03:59.687 to 10:25:46.556 Eastern (73926234 messages)
+messages            73926234 (72388620 book-changing)
+bytes               2.28 GB
+seconds             5.769
+throughput          12.8 M messages/s, 0.39 GB/s
+result.ok            72388620
+result.unknown_order 0
+result.duplicate_order 0
+result.bad_level     0
+result.bad_shares    0
+bad_length          0
+by type: A=32074198 C=28586 D=30394300 E=1284843 F=979852 H=8724 I=1052416 J=4 L=193737 P=256551 Q=8714 R=8714 S=3 U=5799506 V=1 X=1827335 Y=8750
+unparsed_tail_bytes 11
+live_orders_end     1615062 (peak 1617104)
+book_digest         d1e53b3a4bae963f
+anon_huge_pages_kb  0
