@@ -1,0 +1,3 @@
+Code: commit 8b1b08d (built from an identical tree)
+File: 01302019.NASDAQ_ITCH50, 11245883092 bytes, gzip CRC checked
+Cut runs: --max-bytes 6000000000 (ends 13:17:05 Eastern)

@@ -1,0 +1,18 @@
+input               /home/janay/itchdata/01302019.NASDAQ_ITCH50 (11.25 GB, mmap)
+order_table         2^23 slots per book thread
+covers              03:03:59.687 to 20:05:00.000 Eastern (368366634 messages)
+messages            368366634 (363118215 book-changing)
+bytes               11.25 GB
+seconds             11.113
+throughput          33.1 M messages/s, 1.01 GB/s
+result.ok            363118215
+result.unknown_order 0
+result.duplicate_order 0
+result.bad_level     0
+result.bad_shares    0
+bad_length          0
+threads             1 parser + 6 book threads
+producer_full_spins 27707337
+live_orders_end     0
+book_digest         0000000000000000
+anon_huge_pages_kb  0

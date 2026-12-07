@@ -5,11 +5,10 @@ TotalView-ITCH 5.0 data. It does this single-threaded or as a pipeline: one
 parser thread feeds K book threads through my
 [MPMC ring buffer](https://github.com/Janay05/Lock-Free-MPMC-Ring-Buffer).
 
-Every number below comes from the raw logs in
-[`results/20190130-prefix/`](results/20190130-prefix/). They were produced by
-`scripts/run_all.sh` at commit `8b1b08d` and summarized by
-`scripts/summarize.py`, which exits with an error if any check fails or any
-two runs disagree.
+Every number below comes from the raw logs in [`results/`](results/),
+produced at commit `8b1b08d`. The performance runs were made by
+`scripts/run_all.sh` and summarized by `scripts/summarize.py`, which exits with
+an error if any check fails or any two runs disagree.
 
 ## What it does
 
@@ -38,7 +37,8 @@ parsing code with the fast path.
 - After **every** book message, both books must give the same result and the
   same best bid and offer for that stock.
 - At the end, all price levels of every stock must match: price, shares and
-  order count.
+  order count. By the close every order has left the book, so this is also
+  checked at a midday cut, where the books are full.
 - A deliberately wrong price offset in the fast decoder makes this fail with
   1.5 M mismatches on the first 50 MB.
 - 7 tests (`tests/test_book.cpp`) cover the decoder, framing, the order table
@@ -46,34 +46,37 @@ parsing code with the fast path.
   `std::map`, and random message streams against the reference book. CI also
   runs them under ASan and UBSan.
 
-Results on 30 Jan 2019, **03:04 to 10:26 Eastern** (pre-market and the first
-56 minutes of regular trading; see Data below):
+Results for the whole of 30 Jan 2019, **03:04 to 20:05 Eastern**
+([`results/20190130-fullday/`](results/20190130-fullday/)):
 
 | Check | Result |
 |---|---|
-| Messages / book-changing messages | 73,926,234 / 72,388,620 |
+| Messages / book-changing messages | 368,366,634 / 363,118,215 |
 | Rejected (unknown order, duplicate, more shares than remain) | 0 |
 | Best bid/offer mismatches with the reference book, checked after every book message | 0 |
-| Stocks whose full depth differs at the end | 0 of 8,695 |
-| Live orders at the end | 1,615,062 in both books |
-| Regular-hours `E` executions at the best price on their side | 1,241,115 of 1,241,115 |
-| …of those, the oldest order at that price (time priority) | 1,237,137 (99.68%) |
-| Regular-hours adds leaving the book crossed / locked | 4 / 13 of 34,337,744 |
-| Final books from all 31 runs (verify, single-thread, every K) | 1 distinct digest |
+| Full-depth mismatches at the 13:17 cut (1,669,024 live orders) | 0 of 8,695 stocks |
+| Final books, single thread vs 6 book threads, at the 13:17 cut | identical digest |
+| Regular-hours `E` executions at the best price on their side | 7,998,757 of 7,998,757 |
+| …of those, the oldest order at that price (time priority) | 7,991,725 (99.91%) |
+| Regular-hours `C` executions (with a stated price) at the best price | 157,693 of 157,742 |
+| Regular-hours adds leaving the book crossed / locked | 322 / 48 of 186,677,415 |
 
-The priority rows describe the feed and are reported, not asserted. The
-3,978 executions that were not first in line, and the few crossed books, are
-plausibly hidden or reserve liquidity and events this book does not model.
-I have not traced them individually. The digest is an order-independent hash
-of every book. Matching digests are strong evidence that the books are
-identical, not a proof.
+The priority and crossing rows describe the feed and are reported, not
+asserted. The 7,032 executions that were not first in line, the 49 `C`
+executions away from the best, and the crossed books may involve hidden or
+reserve liquidity and other events this book does not model. I have not
+traced them individually. The digest is an order-independent hash of every
+book. Matching digests are strong evidence that the books are identical, not
+a proof.
 
 ## Performance
 
 Machine: i7-14700HX, WSL2 (kernel 6.18), g++ 13.3, `-O3 -march=native`. The
 input is preloaded into memory, so disk I/O is excluded. Throughput counts all
-messages, including non-book ones (2% here). This window is mostly
-pre-market, and a full day's message mix differs.
+messages, including non-book ones (2% here). The runs use the first 2.28 GB
+of the day, 03:04 to 10:26 Eastern (74 M messages,
+[`results/20190130-prefix/`](results/20190130-prefix/)); the rest of the
+day's message mix may differ.
 
 **Single thread** (5 runs each, alternating):
 
@@ -121,9 +124,10 @@ which are P-cores.
 
 ## Limitations
 
-- **Only part of the day.** The data is the first 2.28 GB of the
-  decompressed file, ending at 10:26 Eastern; the feed runs until 20:00.
-  `scripts/fetch_data.sh` and `run_all.sh` run the same experiments on it.
+- **Performance covers the morning only.** The full day is 11.25 GB, more
+  than the 9 GB of RAM in this WSL setup, so it cannot be preloaded. Read
+  from disk via mmap, the full day ran at 11.1 M msg/s single-threaded and
+  33.1 M with 6 book threads, which mostly measures the disk.
 - **WSL2.** Threads are pinned to logical CPUs. WSL does not expose which
   cores are performance and which are efficiency cores, so book threads may
   land on E-cores.
@@ -141,7 +145,7 @@ cmake --build build -j
 ctest --test-dir build
 
 scripts/fetch_data.sh 01302019 data          # ~4.5 GB download
-head -c 2275107954 data/01302019.NASDAQ_ITCH50 > data/prefix.itch   # the window above
+head -c 2275107954 data/01302019.NASDAQ_ITCH50 > data/prefix.itch   # the morning window
 scripts/run_all.sh data/prefix.itch results/mine build
 python3 scripts/summarize.py results/mine
 
