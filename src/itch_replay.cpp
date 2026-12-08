@@ -27,6 +27,7 @@
 
 #include "itch/book.hpp"
 #include "itch/reference_book.hpp"
+#include "itch/spsc_queue.hpp"
 #include "mpmc/affinity.hpp"
 #include "mpmc/ring_buffer.hpp"
 
@@ -49,6 +50,7 @@ struct Options {
     std::string path;
     bool verify = false, latency = false, preload = false, huge = false;
     int threads = 0;
+    std::string queue = "mpmc";  // mpmc | mpmc16 | spsc
     uint64_t max_bytes = ~0ull;
     // Order table slots, 2^23 = 8M (192 MB). The 30 Jan 2019 file peaks below
     // 4M live orders; the table aborts if its load factor would pass 0.7.
@@ -411,9 +413,17 @@ int run_latency(const Options& opt, const Input& in) {
 }
 
 // ---------------------------------------------------------------- pipeline
-using Queue = mpmc::RingBuffer<const uint8_t*, 1 << 14>;
+// Queues compared in the pipeline (all 16,384 slots of one pointer each):
+//   mpmc    the MPMC ring buffer as published: one 64-byte slot per item
+//   mpmc16  the same queue with 16-byte slots (sequence + pointer)
+//   spsc    a single-producer single-consumer queue, packed 8-byte slots
+constexpr std::size_t kQueueSlots = 1 << 14;
+using MpmcQueue = mpmc::RingBuffer<const uint8_t*, kQueueSlots>;
+using Mpmc16Queue = mpmc::RingBuffer<const uint8_t*, kQueueSlots, 16>;
+using SpscQ = SpscQueue<const uint8_t*, kQueueSlots>;
 constexpr std::size_t kBatch = 64;
 
+template <typename Queue>
 int run_pipeline(const Options& opt, const Input& in) {
     const int k = opt.threads;
     std::vector<std::unique_ptr<Queue>> queues;
@@ -490,7 +500,7 @@ int run_pipeline(const Options& opt, const Input& in) {
     for (auto& c : counts) total.add(c);
     total.messages = pc.messages;
     print_counts(total, secs);
-    std::printf("threads             1 parser + %d book threads\n", k);
+    std::printf("threads             1 parser + %d book threads, queue %s\n", k, opt.queue.c_str());
     std::printf("producer_full_spins %llu\n", (unsigned long long)full_spins);
     uint64_t dg = 0;
     std::size_t live = 0;
@@ -516,6 +526,7 @@ int main(int argc, char** argv) {
         else if (a == "--preload") opt.preload = true;
         else if (a == "--huge-pages") opt.huge = true;
         else if (a == "--threads") opt.threads = std::stoi(next());
+        else if (a == "--queue") opt.queue = next();
         else if (a == "--max-bytes") opt.max_bytes = std::stoull(next());
         else if (a == "--order-bits") opt.order_bits = unsigned(std::stoul(next()));
         else if (a[0] == '-') { std::fprintf(stderr, "unknown option %s\n", a.c_str()); return 1; }
@@ -533,6 +544,12 @@ int main(int argc, char** argv) {
     print_span(in);
     if (opt.verify) return run_verify(opt, in);
     if (opt.latency) return run_latency(opt, in);
-    if (opt.threads > 0) return run_pipeline(opt, in);
+    if (opt.threads > 0) {
+        if (opt.queue == "mpmc") return run_pipeline<MpmcQueue>(opt, in);
+        if (opt.queue == "mpmc16") return run_pipeline<Mpmc16Queue>(opt, in);
+        if (opt.queue == "spsc") return run_pipeline<SpscQ>(opt, in);
+        std::fprintf(stderr, "unknown --queue %s\n", opt.queue.c_str());
+        return 1;
+    }
     return run_single(opt, in);
 }
