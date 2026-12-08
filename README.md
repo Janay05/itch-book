@@ -6,7 +6,7 @@ parser thread feeds K book threads through my
 [MPMC ring buffer](https://github.com/Janay05/Lock-Free-MPMC-Ring-Buffer).
 
 Every number below comes from the raw logs in [`results/`](results/),
-produced at commit `8b1b08d`. The performance runs were made by
+produced at commit `af3de02`. The performance runs were made by
 `scripts/run_all.sh` and summarized by `scripts/summarize.py`, which exits with
 an error if any check fails or any two runs disagree.
 
@@ -129,7 +129,7 @@ MPMC queue's multi-producer machinery is never needed. To measure what it
 costs, `--queue` selects one of three queues, and `scripts/run_queues.sh`
 runs all three at each K. Same morning data, 5 runs each, order rotated per
 round ([`results/20190130-queues/`](results/20190130-queues/), commit
-`714d488`). All 60 runs end with identical books.
+`842aee5`). All 60 runs end with identical books.
 
 | K | MPMC, 64 B slots (as published) | MPMC, 16 B slots | SPSC (`spsc_queue.hpp`) |
 |---|---|---|---|

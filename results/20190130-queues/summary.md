@@ -1,5 +1,5 @@
 date_utc 2026-12-08T20:29:02Z
-git_commit 714d488294e83ca6d9a0ed71296d75aa471b0e22
+git_commit 842aee5b127f7aa0f8e75d2938c85341a3c5671c
 git_dirty no
 cpu Intel(R) Core(TM) i7-14700HX
 file prefix.itch 2275107954 bytes
