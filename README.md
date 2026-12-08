@@ -122,6 +122,38 @@ times per run, so the book threads, not the parser, are still the bottleneck.
 The range widens at K = 6: there are 28 logical CPUs, and WSL does not say
 which are P-cores.
 
+## Which queue? (MPMC vs SPSC)
+
+Each queue in the pipeline has exactly one producer and one consumer, so the
+MPMC queue's multi-producer machinery is never needed. To measure what it
+costs, `--queue` selects one of three queues, and `scripts/run_queues.sh`
+runs all three at each K. Same morning data, 5 runs each, order rotated per
+round ([`results/20190130-queues/`](results/20190130-queues/), commit
+`714d488`). All 60 runs end with identical books.
+
+| K | MPMC, 64 B slots (as published) | MPMC, 16 B slots | SPSC (`spsc_queue.hpp`) |
+|---|---|---|---|
+| 1 | 11.8 (11.2–12.2) | 14.4 (13.7–14.8) | 15.4 (14.7–15.6) |
+| 2 | 21.7 (20.6–22.7) | 25.8 (25.1–27.7) | 26.1 (25.7–27.1) |
+| 4 | 42.5 (41.6–47.2) | 47.3 (36.6–48.5) | 48.5 (42.7–57.8) |
+| 6 | 50.4 (49.9–54.8) | 59.4 (52.5–70.2) | 62.6 (60.7–67.2) |
+
+M msg/s, median (range).
+
+- **With one book thread, the SPSC queue adds no visible cost.** It runs at
+  15.4 M msg/s; the single-threaded loop with no queue measured 15.2 M in the
+  earlier runs (a different session, so only roughly comparable).
+- **Most of the MPMC queue's overhead was its slot size, not its CAS.** Each
+  64 B slot holds one 8 B pointer, so a 64-message batch touches 64 cache
+  lines. With 16 B slots the same queue is 22% faster at K = 1 and 19% at
+  K = 2, and the ranges do not overlap. The remaining 7% gap to the SPSC
+  queue at K = 1 covers everything else the MPMC design does per item: the
+  CAS on the index and a sequence number per slot.
+- **From K = 4 up the ranges overlap,** so the order of the three queues
+  there is not established. The run-to-run spread at high K is large on this
+  machine: in the earlier pipeline runs the same MPMC configuration reached
+  a median of 60.0 at K = 6, against 50.4 here.
+
 ## Limitations
 
 - **Performance covers the morning only.** The full day is 11.25 GB, more
