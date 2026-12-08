@@ -4,11 +4,13 @@
 #include <cstdlib>
 #include <map>
 #include <random>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
 #include "itch/book.hpp"
 #include "itch/reference_book.hpp"
+#include "itch/spsc_queue.hpp"
 
 using namespace itch;
 
@@ -266,6 +268,33 @@ void test_book_vs_reference() {
     }
 }
 
+// One producer, one consumer, random batch sizes, a small queue that wraps
+// constantly: every value must arrive exactly once and in order.
+void test_spsc_queue() {
+    constexpr uint64_t kItems = 5'000'000;
+    SpscQueue<uint64_t, 64> q;
+    std::thread producer([&] {
+        std::mt19937_64 rng(5);
+        uint64_t buf[100], next = 1;
+        while (next <= kItems) {
+            std::size_t n = 1 + rng() % 100, filled = 0;
+            for (; filled < n && next + filled <= kItems; ++filled) buf[filled] = next + filled;
+            std::size_t off = 0;
+            while (off < filled) off += q.try_enqueue_bulk(buf + off, filled - off);
+            next += filled;
+        }
+    });
+    std::mt19937_64 rng(6);
+    uint64_t buf[100], expect = 1, bad = 0;
+    while (expect <= kItems) {
+        std::size_t got = q.try_dequeue_bulk(buf, 1 + rng() % 100);
+        for (std::size_t i = 0; i < got; ++i) bad += buf[i] != expect++;
+    }
+    producer.join();
+    CHECK(bad == 0);
+    CHECK(q.try_dequeue_bulk(buf, 1) == 0);
+}
+
 int main() {
     test_decode();
     test_reader_framing();
@@ -274,6 +303,7 @@ int main() {
     test_ladder_vs_map(false);
     test_book_basics();
     test_book_vs_reference();
+    test_spsc_queue();
     if (failures) { std::fprintf(stderr, "%d check(s) failed\n", failures); return 1; }
     std::printf("all tests passed\n");
     return 0;
